@@ -1,0 +1,4 @@
+# tkinter est fourni par la distribution : sudo apt install python3-tk
+numpy
+onnxruntime
+websockets
