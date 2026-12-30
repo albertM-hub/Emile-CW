@@ -180,6 +180,26 @@ class Fenetre(unittest.TestCase):
             self.assertLessEqual(place(haut)[3], place(bas)[1])
         self.assertGreater(place(a.b_connexion)[2], larg - 15)          # coin en bas à droite
 
+    def test_mobile_portable_et_maritime(self):
+        """/M mobile et /P portable gardent leur pays ; /MM maritime mobile n'en a pas."""
+        chemin = Path(CONFIG, "cty_essai.dat")
+        chemin.write_text(CTY_ESSAI)
+        self.app.cty = CTY(chemin)
+        self.app.cfg["indicatif"] = "ON4XYZ"
+        for call, affiche in (("ON5AM/M", "Belgium"), ("ON5AM/P", "Belgium"),
+                              ("ON5AM/MM", "maritime mobile")):
+            self.app._vider_registre()
+            self.app.mot = call
+            self.app._finir_mot()
+            self.assertEqual([x[0] for x in self.app.registre.liste()], [call])
+            self.assertIn(affiche, self.app.liste.get("1.0", "end"))
+            self.app.v_dx.set(call)
+            self.assertIn(affiche, self.app.l_pays.cget("text"))
+        self.app._vider_registre()
+        self.app.mot = "QQ5AM/MM"                           # préfixe inconnu : toujours écarté
+        self.app._finir_mot()
+        self.assertEqual(self.app.registre.liste(), [])
+
     def test_variantes_sur_leur_ligne(self):
         for call in ("LZ26YOTA", "DZ26YOTA", "ON4XYZ"):
             self.app.registre.ajouter(call)

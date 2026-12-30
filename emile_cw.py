@@ -46,6 +46,7 @@ from cw_texte import Recolleur, Registre, est_indicatif, separer_mot
 SR = moteur.SR_TCI
 F_MIN, F_MAX = 400.0, 1200.0    # plage lue par DeepCW
 H_CASCADE = 120
+MARITIME = "maritime mobile, sans pays"
 TAILLE, TAILLE_MIN = (1160, 820), (1000, 775)    # fenêtre, en pixels
 # Le filtre du poste agit avant : ces largeurs ne servent que si elles sont plus étroites
 LARGEURS = {"Large": 0, "250": 250, "150": 150, "100": 100}
@@ -1197,7 +1198,7 @@ class Application:
         change = self._noter_recolles(self.recolleur.ajouter(mot))
         for m in separer_mot(mot):
             nu = m.strip("?.,/")
-            connu = est_indicatif(nu) and (not self.cty or self.cty.chercher(nu))
+            connu = est_indicatif(nu) and self._prefixe_connu(nu)
             if connu and nu != self.cfg["indicatif"]:
                 self.registre.ajouter(nu)
                 change = True
@@ -1206,10 +1207,14 @@ class Application:
         if change:
             self._maj_liste()
 
+    def _prefixe_connu(self, call):
+        """Un maritime mobile (/MM) n'a pas de pays, mais reste un indicatif valable."""
+        return not self.cty or bool(self.cty.chercher(call.removesuffix("/MM")))
+
     def _noter_recolles(self, calls):
         """Indicatifs hachés reconstitués : comptés à part, le texte affiché ne change pas."""
         calls = [c for c in calls if c != self.cfg["indicatif"]
-                 and (not self.cty or self.cty.chercher(c))]
+                 and self._prefixe_connu(c)]
         for c in calls:
             self.registre.ajouter_recolle(c)
         return bool(calls)
@@ -1252,7 +1257,7 @@ class Application:
             info = self.cty.chercher(call) if self.cty else None
             li.insert("end", f"{call:<10}", etat)
             li.insert("end", f" {etat}" + (f" ×{n}" if n > 1 else "") + "\n", "detail")
-            details = [info["pays"] if info else ""]
+            details = [info["pays"] if info else MARITIME if call.endswith("/MM") else ""]
             details += [f"lu aussi {v}" for v in variantes[:3]]
             for d in details:
                 li.insert("end", f"  {d}\n", "detail")
@@ -1277,7 +1282,7 @@ class Application:
         call = self.v_dx.get().strip().upper()
         info = self.cty.chercher(call) if self.cty and len(call) >= 2 else None
         self.l_pays.config(text=f"{info['pays']} ({info['pfx'].lstrip('*')})" if info else
-                           "" if self.cty or not call else "pas de cty.dat : bouton CTY…")
+                           MARITIME if call.endswith("/MM") else "" if self.cty or not call else "pas de cty.dat : bouton CTY…")
         zone = f"zone CQ {info['cq']} · {info['cont']}" if info else ""
         deja = bool(call) and self.journal.doublon(call, self.vfo)
         self.l_info.config(text=" · ".join(x for x in (zone, "déjà fait" if deja else "") if x),
