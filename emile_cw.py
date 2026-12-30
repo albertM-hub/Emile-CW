@@ -46,6 +46,7 @@ from cw_texte import Recolleur, Registre, est_indicatif, separer_mot
 SR = moteur.SR_TCI
 F_MIN, F_MAX = 400.0, 1200.0    # plage lue par DeepCW
 H_CASCADE = 120
+TAILLE, TAILLE_MIN = (1160, 820), (1000, 775)    # fenêtre, en pixels
 # Le filtre du poste agit avant : ces largeurs ne servent que si elles sont plus étroites
 LARGEURS = {"Large": 0, "250": 250, "150": 150, "100": 100}
 
@@ -383,7 +384,7 @@ class Application:
         sans = tkfont.nametofont("TkDefaultFont").actual("family")
         self.f_mono, self.f_mono_p, self.f_freq = (mono, 11), (mono, 9), (mono, 20)
         self.f_indic, self.f_texte = (mono, 22), (mono, 13)
-        self.f_gras = (sans, 10, "bold")
+        self.f_gras, self.f_badge = (sans, 9, "bold"), (sans, 11, "bold")
         self.f_sans, self.f_sans_p, self.f_titre = (sans, 10), (sans, 9), (sans, 15, "bold")
         self.r.configure(bg=C_FOND)
         self.r.title("Emile-CW")
@@ -396,8 +397,10 @@ class Application:
         self._etiq(haut, "·CW", C_TEXTE, self.f_titre).pack(side="left")
         self.l_moi = self._etiq(haut, self.cfg["indicatif"], C_GRIS, self.f_mono)
         self.l_moi.pack(side="left", padx=14)
+        self.l_tx = tk.Label(haut, text="RX", font=self.f_badge, width=8)
+        self.l_tx.pack(side="right")
         self.l_bande = self._etiq(haut, "MHz", C_GRIS, self.f_mono)
-        self.l_bande.pack(side="right", padx=(12, 0))
+        self.l_bande.pack(side="right", padx=12)
         self.l_freq_fin = self._etiq(haut, "", C_AMBRE, self.f_freq)
         self.l_freq_fin.pack(side="right")
         self.l_freq = self._etiq(haut, "—", C_TEXTE, self.f_freq)
@@ -407,8 +410,6 @@ class Application:
         # Barre d'état, placée avant le corps pour ne jamais être écrasée
         bas = tk.Frame(self.r, bg=C_FOND)
         bas.pack(fill="x", side="bottom", padx=10, pady=(6, 6))
-        self.b_quitter = self._bouton(bas, "Quitter", self._quitter)
-        self.b_quitter.pack(side="right", padx=(6, 0))
         self.b_connexion = self._bouton(bas, "Connecter", self._basculer)
         self.b_connexion.pack(side="right")
         self.v_port, self.v_host = tk.StringVar(value=str(self.args.port)), tk.StringVar(
@@ -416,32 +417,33 @@ class Application:
         self._saisie(bas, self.v_port, 6, self.f_mono_p).pack(side="right", padx=4)
         self._saisie(bas, self.v_host, 14, self.f_mono_p).pack(side="right")
         self._etiq(bas, "TCI", police=self.f_mono_p).pack(side="right", padx=4)
+        self.b_quitter = self._bouton(bas, "Quitter", self._quitter)
+        self.b_quitter.pack(side="right", padx=(6, 8))
         self.l_etat = self._etiq(bas, "", police=self.f_mono_p, anchor="w")
         self.l_etat.pack(side="left", fill="x", expand=True)
 
         self._construire_emission()
         corps = tk.Frame(self.r, bg=C_FOND)
         corps.pack(fill="both", expand=True, padx=10)
-        droite = tk.Frame(corps, bg=C_FOND, width=270)
+        droite = tk.Frame(corps, bg=C_FOND, width=250)
         droite.pack(side="right", fill="y", padx=(10, 0))
         droite.pack_propagate(False)
         gauche = tk.Frame(corps, bg=C_FOND)
         gauche.pack(side="left", fill="both", expand=True)
         self._construire_gauche(gauche)
         self._construire_droite(droite)
+        self._changer_jeu(self.cfg["jeu"])
         for touche in ("l", "L"):                   # « L » : Verr. Maj active
             self.r.bind(f"<Control-{touche}>", lambda ev: self._loguer())
 
     def _construire_emission(self):
-        """En bas de la fenêtre : armement et vitesse, texte libre, tuiles de macros."""
-        self.cadre_macros = tk.Frame(self.r, bg=C_FOND)
-        self.cadre_macros.pack(fill="x", side="bottom", padx=10, pady=(6, 0))
-
+        """En bas, de haut en bas : armement et vitesse, tuiles de macros, texte libre."""
         ligne = tk.Frame(self.r, bg=C_FOND)
         ligne.pack(fill="x", side="bottom", padx=10, pady=(6, 0))
-        tk.Button(ligne, text="STOP · Échap", command=self._stop_tx, bg=C_ROUGE, fg="white",
-                  activebackground=C_ROUGE_CLAIR, relief="flat", bd=0, font=self.f_gras,
-                  padx=14, pady=3, cursor="hand2").pack(side="right")
+        self.b_stop = tk.Button(ligne, text="STOP · Échap", command=self._stop_tx, bg=C_ROUGE,
+                                fg="white", activebackground=C_ROUGE_CLAIR, relief="flat", bd=0,
+                                font=self.f_badge, padx=14, pady=3, cursor="hand2")
+        self.b_stop.pack(side="right")
         self.b_envoyer = self._bouton(ligne, "Envoyer", self._envoyer_libre)
         self.b_envoyer.pack(side="right", padx=6)
         self.v_libre = tk.StringVar()
@@ -449,8 +451,8 @@ class Application:
         e.pack(side="left", fill="x", expand=True, ipady=3)
         e.bind("<Return>", lambda ev: self._envoyer_libre())
 
-        self.l_alerte = self._etiq(self.r, "", C_ROUGE_CLAIR, self.f_gras, anchor="w")
-        self.l_alerte.pack(fill="x", side="bottom", padx=10, pady=(4, 0))
+        self.cadre_macros = tk.Frame(self.r, bg=C_FOND)
+        self.cadre_macros.pack(fill="x", side="bottom", padx=10, pady=(6, 0))
         haut = tk.Frame(self.r, bg=C_FOND)
         haut.pack(fill="x", side="bottom", padx=10, pady=(8, 0))
         self.b_armer = self._bouton(haut, "", self._armer)
@@ -462,16 +464,12 @@ class Application:
         self.l_vitesse = self._etiq(haut, "— WPM", C_TEXTE, self.f_mono, width=7)
         for w in (self.b_moins, self.l_vitesse, self.b_plus):
             w.pack(side="left", padx=1)
-        self.jeux = {}
-        for jeu, nom in (("contest", "Contest"), ("qso", "QSO")):
-            p = tk.Label(haut, text=nom, font=self.f_mono_p, padx=7, pady=1, cursor="hand2",
-                         bg=C_FOND, highlightthickness=1)
-            p.pack(side="left", padx=((14, 2) if jeu == "contest" else 2))
-            p.bind("<Button-1>", lambda ev, j=jeu: self._changer_jeu(j))
-            self.jeux[jeu] = p
-        self._bouton(haut, "Macros…", self._regler_macros).pack(side="left", padx=(8, 0))
-        self.l_tx = tk.Label(haut, text="RX", font=self.f_gras, width=9)
-        self.l_tx.pack(side="right")
+        # Deux lignes au besoin : une alerte longue reste entière
+        self.l_alerte = self._etiq(haut, "", C_ROUGE_CLAIR, self.f_gras, anchor="w",
+                                   justify="left")
+        self.l_alerte.pack(side="left", fill="x", expand=True, padx=(14, 0))
+        self.l_alerte.bind("<Configure>", lambda ev: self.l_alerte.config(
+            wraplength=max(200, ev.width - 4)))
 
         # Info-bulle : simple étiquette posée sur la fenêtre, donc bien placée sous Wayland aussi
         self.bulle = tk.Label(self.r, bg=C_AMBRE_SOMBRE, fg=C_TEXTE, font=self.f_mono, padx=8,
@@ -483,7 +481,6 @@ class Application:
         for n in range(1, 13):
             self.r.bind(f"<F{n}>", lambda ev, n=n: self._touche(n))
         self.r.bind_all("<Escape>", lambda ev: self._stop_tx())     # boîtes de dialogue comprises
-        self._changer_jeu(self.cfg["jeu"])
 
     def _construire_gauche(self, parent):
         self.canvas = tk.Canvas(parent, height=H_CASCADE, bg=C_FOND_TEXTE, highlightthickness=1,
@@ -520,12 +517,15 @@ class Application:
         self.l_relief.pack(side="right", padx=10)
         self._changer_squelch(self.cfg["squelch"], envoyer=False)
 
-        t = self.texte = tk.Text(parent, wrap="word", bg=C_FOND_TEXTE, fg=C_TEXTE,
+        lecture = tk.Frame(parent, bg=C_FOND)
+        lecture.pack(fill="both", expand=True, pady=(8, 0))
+        self._construire_liste(lecture)
+        t = self.texte = tk.Text(lecture, wrap="word", bg=C_FOND_TEXTE, fg=C_TEXTE,
                                  font=self.f_texte, relief="flat", highlightthickness=1,
                                  highlightbackground=C_BORD, highlightcolor=C_BORD, padx=10,
                                  pady=8, selectbackground=C_AMBRE_SOMBRE,
                                  selectforeground=C_AMBRE, height=10, width=40)
-        t.pack(fill="both", expand=True, pady=(8, 0))
+        t.pack(side="left", fill="both", expand=True)
         t.tag_configure("indicatif", foreground=C_AMBRE)
         t.tag_configure("attente", foreground="#565D66")
         t.tag_configure("titre", foreground=C_GRIS, font=self.f_mono_p, spacing1=6, spacing3=2)
@@ -551,33 +551,58 @@ class Application:
         self.e_dx.config(bg=C_FOND_TEXTE)
         self.e_dx.pack(fill="x", pady=(2, 4))
         self.l_pays = self._etiq(c, "", C_CYAN, fond=C_PANNEAU, anchor="w", justify="left",
-                                 wraplength=235)
+                                 wraplength=215)
         self.l_pays.pack(fill="x")
         self.l_info = self._etiq(c, "", fond=C_PANNEAU, police=self.f_mono_p, anchor="w")
         self.l_info.pack(fill="x")
-        g = tk.Frame(c, bg=C_PANNEAU)
-        g.pack(fill="x", pady=(6, 0))
-        for i, (lib, var) in enumerate((("envoyé", self.v_env), ("reçu", self.v_recu),
-                                        ("son prénom", self.v_nom))):
-            self._etiq(g, lib, fond=C_PANNEAU).grid(row=i, column=0, sticky="w", padx=(0, 8))
-            self._saisie(g, var, 12).grid(row=i, column=1, sticky="we", pady=2)
-        g.columnconfigure(1, weight=1)
-        self._bouton(c, "Log  (Ctrl+L)", self._loguer, C_AMBRE_SOMBRE, C_AMBRE).pack(
-            fill="x", pady=(6, 0))
         self.v_dx.trace_add("write", lambda *_: self._maj_dx())
 
-        outils = tk.Frame(parent, bg=C_FOND)
-        outils.pack(fill="x", side="bottom", pady=(8, 0))
-        for i, (t, cmd) in enumerate((("Journal…", self._choisir_journal),
-                                      ("CTY…", self._choisir_cty),
-                                      ("Station…", self._station), ("Effacer", self._effacer))):
-            self._bouton(outils, t, cmd).grid(row=i // 2, column=i % 2, sticky="we", pady=2,
-                                              padx=(0 if i % 2 == 0 else 4, 0))
-        outils.columnconfigure((0, 1), weight=1, uniform="o")
-        self.l_journal = self._etiq(parent, "", C_GRIS, self.f_mono_p, anchor="w")
-        self.l_journal.pack(fill="x", side="bottom", pady=(6, 0))
+        g = self._carte(parent, pady=(8, 0))
+        saisies = []
+        for i, (lib, var) in enumerate((("reçu", self.v_recu), ("envoyé", self.v_env),
+                                        ("son prénom", self.v_nom))):
+            self._etiq(g, lib, fond=C_PANNEAU).grid(row=i, column=0, sticky="w", padx=(0, 8))
+            saisies.append(self._saisie(g, var, 12))
+            saisies[-1].grid(row=i, column=1, sticky="we", pady=2)
+        self.e_recu, self.e_envoye, _ = saisies
+        self._etiq(g, "journal", fond=C_PANNEAU).grid(row=3, column=0, sticky="w")
+        self.l_journal = self._etiq(g, "", C_AMBRE, self.f_mono_p, C_PANNEAU, anchor="w", width=1)
+        self.l_journal.grid(row=3, column=1, sticky="we")
+        self._etiq(g, "QSO", fond=C_PANNEAU).grid(row=4, column=0, sticky="w")
+        self.l_nb_qso = self._etiq(g, "0", C_TEXTE, self.f_mono, C_PANNEAU, anchor="w")
+        self.l_nb_qso.grid(row=4, column=1, sticky="we")
+        g.columnconfigure(1, weight=1)
+        self.b_log = self._bouton(g, "Log  (Ctrl+L)", self._loguer, C_AMBRE_SOMBRE, C_AMBRE)
+        self.b_log.grid(row=5, column=0, columnspan=2, sticky="we", pady=(6, 0))
 
-        c = self._carte(parent, fill="both", expand=True, pady=(8, 0))
+        jeux = tk.Frame(parent, bg=C_FOND)
+        jeux.pack(fill="x", pady=(8, 0))
+        self.jeux = {}
+        for jeu, nom in (("contest", "Contest"), ("qso", "QSO")):
+            p = tk.Label(jeux, text=nom, font=self.f_sans, pady=3, cursor="hand2",
+                         highlightthickness=1)
+            p.pack(side="left", fill="x", expand=True, padx=(0 if jeu == "contest" else 4, 0))
+            p.bind("<Button-1>", lambda ev, j=jeu: self._changer_jeu(j))
+            self.jeux[jeu] = p
+
+        cadre = tk.Frame(parent, bg=C_FOND)
+        cadre.pack(fill="x", pady=(8, 0))
+        self.outils = {}
+        for i, (t, cmd) in enumerate((("Journal…", self._choisir_journal),
+                                      ("Macros…", self._regler_macros),
+                                      ("CTY…", self._choisir_cty), ("Station…", self._station),
+                                      ("Effacer", self._effacer))):
+            b = self.outils[t] = self._bouton(cadre, t, cmd)
+            b.grid(row=i // 2, column=i % 2, sticky="we", columnspan=2 if i == 4 else 1, pady=2,
+                   padx=(0 if i % 2 == 0 else 4, 0))
+        cadre.columnconfigure((0, 1), weight=1, uniform="o")
+
+    def _construire_liste(self, parent):
+        """Indicatifs lus : propre à la CW, à droite du texte décodé."""
+        cote = tk.Frame(parent, bg=C_FOND, width=215)
+        cote.pack(side="right", fill="y", padx=(8, 0))
+        cote.pack_propagate(False)
+        c = self._carte(cote, fill="both", expand=True)
         self._etiq(c, "Indicatifs lus ici", police=self.f_sans_p, fond=C_PANNEAU).pack(anchor="w")
         self.liste = tk.Text(c, bg=C_PANNEAU, fg=C_TEXTE, font=self.f_mono, relief="flat", bd=0,
                              highlightthickness=0, width=10, height=8, wrap="none",
@@ -624,8 +649,8 @@ class Application:
                             state="normal" if self.client else "disabled")
         reste = self.suivi.reste
         self.l_tx.config(text=(f"TX  {reste:.0f} s" if reste else "TX") if self.en_tx else "RX",
-                         bg=C_ROUGE if self.en_tx else C_PANNEAU,
-                         fg="white" if self.en_tx else C_GRIS)
+                         bg=C_ROUGE if self.en_tx else C_AMBRE,
+                         fg="white" if self.en_tx else C_FOND)
         self.l_alerte.config(text=self.alerte)
         self.l_vitesse.config(text=f"{self.wpm_tx or '—'} WPM")
         for b in (self.b_moins, self.b_plus):
@@ -689,7 +714,8 @@ class Application:
         self.cfg["jeu"] = jeu
         for j, p in self.jeux.items():
             on = j == jeu
-            p.config(fg=C_AMBRE if on else C_GRIS, highlightbackground=C_AMBRE if on else C_BORD)
+            p.config(bg=C_AMBRE if on else C_FOND, fg=C_FOND if on else C_GRIS,
+                     highlightbackground=C_AMBRE if on else C_BORD)
         self._dessiner_macros()
 
     def _dessiner_macros(self):
@@ -1226,11 +1252,11 @@ class Application:
             info = self.cty.chercher(call) if self.cty else None
             li.insert("end", f"{call:<10}", etat)
             li.insert("end", f" {etat}" + (f" ×{n}" if n > 1 else "") + "\n", "detail")
-            detail = info["pays"] if info else ""
-            if variantes:
-                detail += (" · " if detail else "") + "lu aussi " + ", ".join(variantes[:3])
-            li.insert("end", f"  {detail}\n", "detail")
-            self.lignes_liste += [call, call]
+            details = [info["pays"] if info else ""]
+            details += [f"lu aussi {v}" for v in variantes[:3]]
+            for d in details:
+                li.insert("end", f"  {d}\n", "detail")
+            self.lignes_liste += [call] * (1 + len(details))
         li.config(state="disabled")
 
     def _clic_liste(self, ev):
@@ -1310,7 +1336,8 @@ class Application:
         self._maj_journal()
 
     def _maj_journal(self):
-        self.l_journal.config(text=f"{self.journal.chemin.name} · {len(self.journal.lire())} QSO")
+        self.l_journal.config(text=self.journal.chemin.name)
+        self.l_nb_qso.config(text=str(len(self.journal.lire())))
 
     def _choisir_journal(self):
         a = self.journal.chemin
@@ -1419,8 +1446,8 @@ def main():
     icone = Path(__file__).resolve().parent / "docs" / "emile-cw-icone.png"
     if icone.is_file():
         racine.iconphoto(True, tk.PhotoImage(file=str(icone)))
-    racine.geometry("1000x820")
-    racine.minsize(900, 720)
+    racine.geometry(f"{TAILLE[0]}x{TAILLE[1]}")
+    racine.minsize(*TAILLE_MIN)
     Application(racine, args)
     racine.mainloop()
 

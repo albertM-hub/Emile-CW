@@ -152,6 +152,66 @@ class Fenetre(unittest.TestCase):
         self.app._regler_macros()
         self.assertIs(self.app.fen_macros, f)
 
+    # --- disposition, la même que dans Emile-RTTY
+    def place(self, w):
+        """(gauche, haut, droite, bas) dans la fenêtre."""
+        x, y = w.winfo_rootx() - self.r.winfo_rootx(), w.winfo_rooty() - self.r.winfo_rooty()
+        return x, y, x + w.winfo_width(), y + w.winfo_height()
+
+    def disposer(self, largeur, hauteur):
+        self.r.geometry(f"{largeur}x{hauteur}")
+        for _ in range(5):
+            self.r.update()
+
+    def test_disposition_d_emile_rtty(self):
+        a, place = self.app, self.place
+        self.disposer(*E.TAILLE)
+        larg = self.r.winfo_width()
+        self.assertGreater(place(a.l_tx)[2], larg - 15)                 # voyant en haut à droite
+        self.assertLess(place(a.l_tx)[3], place(a.canvas)[1])
+        colonne = [a.e_dx, a.e_recu, a.e_envoye, a.l_journal, a.l_nb_qso, a.b_log,
+                   a.jeux["contest"], a.outils["Journal…"], a.outils["CTY…"],
+                   a.outils["Effacer"]]
+        for haut, bas in zip(colonne, colonne[1:]):
+            self.assertLessEqual(place(haut)[3], place(bas)[1])
+            self.assertGreater(place(bas)[0], place(a.canvas)[2])
+        rangees = [a.texte, a.b_armer, a.cadre_macros, a.b_stop, a.b_connexion]
+        for haut, bas in zip(rangees, rangees[1:]):
+            self.assertLessEqual(place(haut)[3], place(bas)[1])
+        self.assertGreater(place(a.b_connexion)[2], larg - 15)          # coin en bas à droite
+
+    def test_variantes_sur_leur_ligne(self):
+        for call in ("LZ26YOTA", "DZ26YOTA", "ON4XYZ"):
+            self.app.registre.ajouter(call)
+        self.app._maj_liste()
+        lignes = self.app.liste.get("1.0", "end").splitlines()
+        i = next(i for i, l in enumerate(lignes) if "lu aussi" in l)
+        self.assertRegex(lignes[i], "^ *lu aussi [DL]Z26YOTA$")
+        for n, call in enumerate(self.app.lignes_liste):    # un clic vise le bon indicatif
+            if not lignes[n].startswith(" "):
+                self.assertTrue(lignes[n].startswith(call))
+        self.assertIn(self.app.lignes_liste[i], ("LZ26YOTA", "DZ26YOTA"))
+
+    def test_tout_visible_a_la_taille_minimale(self):
+        a = self.app
+        self.disposer(*E.TAILLE_MIN)
+        a._changer_jeu("contest")
+        a._recevoir("", "", 26, 17)
+        a.alerte = ("QSO non enregistré : « BONJOUR » ne ressemble pas à un indicatif. "
+                    "Log à nouveau pour l'enregistrer quand même")
+        a._maj_emission()
+        self.disposer(*E.TAILLE_MIN)
+        corps_bas = self.place(a.b_armer)[1]
+        self.assertLessEqual(self.place(a.outils["Effacer"])[3], corps_bas)
+        for w in (*a.outils.values(), a.b_log, a.b_stop, a.b_connexion, a.b_quitter, a.l_alerte,
+                  a.l_relief, a.l_wpm):
+            x0, y0, x1, y1 = self.place(w)
+            self.assertGreaterEqual(x1 - x0, w.winfo_reqwidth())
+            self.assertGreaterEqual(y1 - y0, w.winfo_reqheight())
+            self.assertLessEqual(x1, E.TAILLE_MIN[0])
+            self.assertLessEqual(y1, E.TAILLE_MIN[1])
+        self.assertGreater(a.texte.winfo_height(), 100)
+
 
 if __name__ == "__main__":
     unittest.main()
