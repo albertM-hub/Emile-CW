@@ -62,7 +62,7 @@ CONFIG_DEFAUT = {"indicatif": "", "journal": "~/emile-cw.adi", "cty": "",
                  "logbook": "127.0.0.1:2333",    # écoute ADIF de Station Master ; vide = pas d'envoi
                  "squelch": 6.0, "filtre": "150",
                  "tonalite": 600,         # note CW (pitch) réglée sur le poste
-                 "nom": "", "qth": "", "echange": "5NN 14", "jeu": "contest",
+                 "nom": "", "qth": "", "echange": "5NN", "jeu": "contest",
                  "macros": emission.MACROS_DEFAUT}
 CTY_CANDIDATS = [CONFIG.parent / "cty.dat", CONFIG_RTTY.parent / "cty.dat",
                  Path.home() / ".local/share/WSJT-X/cty.dat",
@@ -110,6 +110,10 @@ def charger_config():
         cfg["nom"], cfg["qth"] = rtty.get("nom", ""), rtty.get("qth", "")
     if cfg["filtre"] not in LARGEURS:
         cfg["filtre"] = "150"
+    try:                                # hors de la plage du modèle, le décodeur s'arrêterait
+        cfg["tonalite"] = min(F_MAX, max(F_MIN, float(cfg["tonalite"])))
+    except (TypeError, ValueError):
+        cfg["tonalite"] = CONFIG_DEFAUT["tonalite"]
     return cfg
 
 
@@ -325,6 +329,8 @@ class Application:
         self.suivi = emission.SuiviTX(self._envoyer_tci, self._evenement_tx, args.rx)
         self.wpm_tx = 0                             # vitesse d'émission, lue sur le poste
         self.alerte, self.log_au_depart = "", False
+        self.log_douteux = ""                       # indicatif invalide attendant confirmation
+        self.fen_macros = None
         self.registre, self.recolleur = Registre(), Recolleur()
         self.mot = ""                               # mot en cours d'arrivée
         self.muet = 0                               # secondes sans texte nouveau
@@ -423,7 +429,8 @@ class Application:
         gauche.pack(side="left", fill="both", expand=True)
         self._construire_gauche(gauche)
         self._construire_droite(droite)
-        self.r.bind("<Control-l>", lambda ev: self._loguer())
+        for touche in ("l", "L"):                   # « L » : Verr. Maj active
+            self.r.bind(f"<Control-{touche}>", lambda ev: self._loguer())
 
     def _construire_emission(self):
         """En bas de la fenêtre : armement et vitesse, texte libre, tuiles de macros."""
@@ -462,6 +469,7 @@ class Application:
             p.pack(side="left", padx=((14, 2) if jeu == "contest" else 2))
             p.bind("<Button-1>", lambda ev, j=jeu: self._changer_jeu(j))
             self.jeux[jeu] = p
+        self._bouton(haut, "Macros…", self._regler_macros).pack(side="left", padx=(8, 0))
         self.l_tx = tk.Label(haut, text="RX", font=self.f_gras, width=9)
         self.l_tx.pack(side="right")
 
@@ -817,14 +825,11 @@ class Application:
             row=2, column=1, sticky="w")
         err = self._etiq(f, "", C_ROUGE_CLAIR, self.f_sans_p)
         err.grid(row=3, column=1, sticky="w")
-        exemple = dict(MOI="ON5AM", DX="ON5AM", ECH="5NN 14", RST="5NN", NOM="NOM", QTH="QTH")
 
         def valider(_ev=None):
             texte = v_texte.get().strip()
             try:
-                reste = texte.replace("{LOG}", " ")
-                if reste.strip() or not texte:
-                    emission.nettoyer(emission.substituer(reste, exemple))
+                emission.verifier_macro(texte)
             except emission.TexteRefuse as e:
                 err.config(text=f"Refusé : {e}")
                 return
@@ -835,6 +840,66 @@ class Application:
         self._bouton(f, "Enregistrer", valider, C_AMBRE_SOMBRE, C_AMBRE).grid(
             row=4, column=1, sticky="e", pady=(6, 0))
         f.bind("<Return>", valider)
+
+    def _regler_macros(self):
+        """Fenêtre de réglage : les noms et les textes des deux jeux."""
+        if self.fen_macros and self.fen_macros.winfo_exists():
+            self.fen_macros.lift()
+            return
+        f = self.fen_macros = tk.Toplevel(self.r)
+        f.title("Macros")
+        f.transient(self.r)
+        f.configure(bg=C_FOND, padx=12, pady=10)
+        self.saisies_macros = {}
+        for jeu, titre in (("contest", "Contest"), ("qso", "QSO")):
+            self._etiq(f, titre, C_AMBRE, self.f_gras).pack(anchor="w", pady=(4, 2))
+            cadre = tk.Frame(f, bg=C_FOND)
+            cadre.pack(fill="x")
+            cadre.columnconfigure(3, weight=1)
+            self.saisies_macros[jeu] = []
+            for i, m in enumerate(self.cfg["macros"][jeu][:12]):
+                v_nom, v_texte = tk.StringVar(value=m["nom"]), tk.StringVar(value=m["texte"])
+                self._etiq(cadre, f"F{i + 1}", C_AMBRE, self.f_mono_p).grid(row=i, column=0,
+                                                                            sticky="w")
+                self._etiq(cadre, m["groupe"], police=self.f_mono_p).grid(row=i, column=1, padx=6)
+                self._saisie(cadre, v_nom, 10).grid(row=i, column=2, padx=(0, 6), pady=1)
+                self._saisie(cadre, v_texte, 75).grid(row=i, column=3, sticky="we", pady=1)
+                self.saisies_macros[jeu].append((v_nom, v_texte))
+        self._etiq(f, "{MOI} {DX} {ECH} {RST} {NOM} {QTH}   {LOG} enregistre le QSO   "
+                      "= BT   + AR   ( KN", police=self.f_mono_p).pack(anchor="w", pady=(6, 0))
+        self.err_macros = self._etiq(f, "", C_ROUGE_CLAIR, self.f_sans_p)
+        self.err_macros.pack(anchor="w")
+        bas = tk.Frame(f, bg=C_FOND)
+        bas.pack(fill="x", pady=(4, 0))
+        self._bouton(bas, "Textes d'origine", self._macros_origine).pack(side="left")
+        self._bouton(bas, "Enregistrer", self._enregistrer_macros, C_AMBRE_SOMBRE,
+                     C_AMBRE).pack(side="right")
+        self._bouton(bas, "Annuler", f.destroy).pack(side="right", padx=6)
+        f.bind("<Return>", lambda ev: self._enregistrer_macros())
+
+    def _macros_origine(self):
+        """Remet les textes d'origine dans les champs ; rien n'est changé avant Enregistrer."""
+        for jeu, saisies in self.saisies_macros.items():
+            for (v_nom, v_texte), m in zip(saisies, emission.MACROS_DEFAUT[jeu]):
+                v_nom.set(m["nom"])
+                v_texte.set(m["texte"])
+
+    def _enregistrer_macros(self):
+        """Tout ou rien : une seule macro refusée et aucune n'est changée."""
+        for jeu, saisies in self.saisies_macros.items():
+            for i, (_, v_texte) in enumerate(saisies):
+                try:
+                    emission.verifier_macro(v_texte.get())
+                except emission.TexteRefuse as e:
+                    titre = "Contest" if jeu == "contest" else "QSO"
+                    self.err_macros.config(text=f"{titre} F{i + 1} refusée : {e}")
+                    return
+        for jeu, saisies in self.saisies_macros.items():
+            for m, (v_nom, v_texte) in zip(self.cfg["macros"][jeu], saisies):
+                m["nom"], m["texte"] = v_nom.get().strip() or m["nom"], v_texte.get().strip()
+        sauver_config(self.cfg)
+        self._dessiner_macros()
+        self.fen_macros.destroy()
 
     # --- cascade et choix du signal ---------------------------------------------------
     def _f2x(self, f):
@@ -1200,6 +1265,13 @@ class Application:
         if not self.vfo:
             self.etat = "QSO non enregistré : fréquence inconnue, connecte-toi au TCI"
             return
+        if not est_indicatif(call) and call != self.log_douteux:
+            self.log_douteux = call                 # un indicatif très spécial reste possible
+            self.alerte = (f"QSO non enregistré : « {call} » ne ressemble pas à un indicatif. "
+                           "Log à nouveau pour l'enregistrer quand même")
+            return
+        if self.log_douteux:
+            self.log_douteux = self.alerte = ""
         t = datetime.datetime.now(datetime.timezone.utc)
         info = self.cty.chercher(call) if self.cty else None
         champs = {"CALL": call, "QSO_DATE": f"{t:%Y%m%d}", "TIME_ON": f"{t:%H%M%S}",

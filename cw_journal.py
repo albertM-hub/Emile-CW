@@ -60,11 +60,12 @@ class CTY:
         Retourne None pour un maritime mobile (/MM : pas de pays).
         """
         parties = [p for p in call.split("/") if p]
-        if "MM" in parties:
-            return None
-        parties = [p for p in parties if p not in SUFFIXES_NEUTRES]
         if not parties:
             return call
+        if "MM" in parties[1:]:
+            return None
+        # En tête, « M » ou « R » est un préfixe de pays : M/ON5AM est en Angleterre
+        parties = parties[:1] + [p for p in parties[1:] if p not in SUFFIXES_NEUTRES]
         if len(parties) == 1:
             return parties[0]
         a, b = parties[0], parties[-1]
@@ -133,7 +134,9 @@ class Journal:
 
     BANDES = [(1.8, 2.0, "160M"), (3.5, 4.0, "80M"), (5.3, 5.45, "60M"), (7.0, 7.3, "40M"),
               (10.1, 10.15, "30M"), (14.0, 14.35, "20M"), (18.068, 18.168, "17M"),
-              (21.0, 21.45, "15M"), (24.89, 24.99, "12M"), (28.0, 29.7, "10M"), (50.0, 54.0, "6M")]
+              (21.0, 21.45, "15M"), (24.89, 24.99, "12M"), (28.0, 29.7, "10M"), (50.0, 54.0, "6M"),
+              (70.0, 71.0, "4M"), (144.0, 148.0, "2M"), (420.0, 450.0, "70CM"),
+              (1240.0, 1300.0, "23CM")]
 
     def __init__(self, chemin):
         self.chemin = Path(chemin).expanduser()

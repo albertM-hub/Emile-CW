@@ -32,7 +32,7 @@ class Texte(unittest.TestCase):
             self.refuse(E.substituer, t, v)
 
     def test_macros_par_defaut(self):
-        v = dict(MOI="ON5AM", DX="DL1ABC", ECH="5NN 14", RST="5NN", NOM="ALBERT", QTH="LIEGE")
+        v = dict(MOI="ON5AM", DX="DL1ABC", ECH="5NN", RST="5NN", NOM="ALBERT", QTH="LIEGE")
         for jeu in E.MACROS_DEFAUT.values():
             self.assertLessEqual(len(jeu), 12)
             for m in jeu:

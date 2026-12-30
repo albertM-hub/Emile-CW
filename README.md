@@ -54,7 +54,7 @@ Pour un serveur TCI distant : `.venv/bin/python emile_cw.py --host 192.168.1.10 
 2. Emile-CW se connecte au serveur TCI. L'adresse et le port se changent en bas à droite.
 3. Mettez le récepteur en CW et cliquez sur le signal dans la cascade.
 
-Le modèle lit de 400 à 1200 Hz. Si la note CW de votre poste n'est pas proche de 600 Hz, changez `tonalite` dans `~/.config/emile-cw/config.json`.
+Le modèle lit de 400 à 1200 Hz. Si la note CW de votre poste n'est pas proche de 600 Hz, changez `tonalite` dans `~/.config/emile-cw/config.json` (de 400 à 1200).
 
 Pour les informations pays, téléchargez le cty.dat d'AD1C sur [country-files.com](https://www.country-files.com/) et déposez-le dans `~/.config/emile-cw/`. À défaut, Emile-CW utilise celui de WSJT-X s'il est installé. Le bouton **CTY…** permet d'en choisir un autre.
 
@@ -67,7 +67,7 @@ Pour les informations pays, téléchargez le cty.dat d'AD1C sur [country-files.c
 | Filtre | Largeur gardée autour du signal, en Hz ; s'ajoute au filtre du poste |
 | Squelch | Relief minimal du signal, 6 dB conseillé |
 | Clic sur un indicatif | Le place dans « QSO en cours » |
-| Ctrl+L | Enregistre le QSO (ADIF) et l'envoie au logbook |
+| Ctrl+L | Enregistre le QSO (ADIF) et l'envoie au logbook ; à refaire pour confirmer un indicatif inhabituel |
 | Quitter | Arrête l'émission en cours, s'il y en a une, et ferme Emile-CW |
 
 Un indicatif est « sûr » quand il a été lu deux fois à l'identique, « probable » quand plusieurs lectures se ressemblent, « douteux » quand il n'a été lu qu'une fois. Un indicatif haché après `DE` est recollé et affiché comme « probable » après deux recollages identiques ; s'il se termine vraiment par K, ce K peut manquer. « Sûr » ne dispense pas d'écouter.
@@ -80,6 +80,7 @@ Un indicatif est « sûr » quand il a été lu deux fois à l'identique, « pro
 | F1 à F12, ou clic | Émet la macro du jeu choisi, Contest ou QSO |
 | Souris sur une macro | Montre le texte qui sera émis et sa durée |
 | Clic droit sur une macro | Modifie son nom et son texte |
+| Macros… | Modifie les noms et les textes des deux jeux dans une seule fenêtre |
 | Texte libre + Entrée | Émet le texte |
 | STOP ou Échap | Arrête l'émission ; Échap agit si la fenêtre d'Emile-CW est active |
 | − / + | Vitesse, en WPM |

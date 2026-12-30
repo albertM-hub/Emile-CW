@@ -86,6 +86,14 @@ def nettoyer(texte):
     return t
 
 
+def verifier_macro(modele):
+    """Lève TexteRefuse si la macro ne pourrait pas partir, même toutes variables remplies."""
+    reste = modele.replace("{LOG}", " ")
+    if reste.strip() or not modele.strip():         # {LOG} seul est permis
+        nettoyer(substituer(reste, dict(MOI="ON5AM", DX="ON5AM", ECH="5NN", RST="5NN",
+                                        NOM="NOM", QTH="QTH")))
+
+
 def duree(texte, wpm):
     """Durée en secondes, norme PARIS : un point dure 1,2 / WPM seconde."""
     points = 0
