@@ -32,6 +32,8 @@ import time
 import tkinter as tk
 import tkinter.font as tkfont
 import unicodedata
+import urllib.parse
+import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
@@ -41,13 +43,14 @@ import websockets
 import cw_emission as emission
 import cw_moteur as moteur
 from cw_journal import CTY, Journal, adresse_udp, envoyer_logbook
+from cw_qrz import ErreurQRZ, ServiceQRZ, lignes, lire_identifiants
 from cw_texte import Recolleur, Registre, est_indicatif, separer_mot
 
 SR = moteur.SR_TCI
 F_MIN, F_MAX = 400.0, 1200.0    # plage lue par DeepCW
 H_CASCADE = 120
 MARITIME = "maritime mobile, sans pays"
-TAILLE, TAILLE_MIN = (1160, 820), (1000, 775)    # fenêtre, en pixels
+TAILLE, TAILLE_MIN = (1320, 940), (1130, 915)    # fenêtre, en pixels
 # Le filtre du poste agit avant : ces largeurs ne servent que si elles sont plus étroites
 LARGEURS = {"Large": 0, "250": 250, "150": 150, "100": 100}
 
@@ -55,6 +58,7 @@ LARGEURS = {"Large": 0, "250": 250, "150": 150, "100": 100}
 C_FOND, C_PANNEAU, C_FOND_TEXTE = "#0A0D12", "#11151C", "#06080B"
 C_BORD, C_TEXTE, C_GRIS = "#2A2418", "#E6E1D6", "#7D8590"
 C_AMBRE, C_AMBRE_SOMBRE, C_CYAN = "#FFAA00", "#3A2A08", "#66FCF1"
+C_BOUTON, C_SURVOL = "#232B38", "#33405A"     # touches F1 à F12
 C_ROUGE, C_ROUGE_SOMBRE, C_ROUGE_CLAIR = "#C62828", "#3A1414", "#F09595"
 
 DOSSIER_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
@@ -62,6 +66,7 @@ CONFIG = DOSSIER_CONFIG / "emile-cw" / "config.json"
 CONFIG_RTTY = DOSSIER_CONFIG / "emile-rtty" / "config.json"
 CONFIG_DEFAUT = {"indicatif": "", "journal": "~/emile-cw.adi", "cty": "",
                  "logbook": "127.0.0.1:2333",    # écoute ADIF de Station Master ; vide = pas d'envoi
+                 "qrz": "",               # .ini où lire QRZ_User et QRZ_Pass ; vide = pas de fiche
                  "squelch": 6.0, "filtre": "150",
                  "tonalite": 600,         # note CW (pitch) réglée sur le poste
                  "nom": "", "qth": "", "echange": "5NN", "jeu": "contest",
@@ -333,6 +338,10 @@ class Application:
         self.alerte, self.log_au_depart = "", False
         self.log_douteux = ""                       # indicatif invalide attendant confirmation
         self.fen_macros = None
+        self.qrz = ServiceQRZ(self.q)
+        self.qrz.start()
+        self.fiche, self.nom_auto = None, ""        # fiche QRZ affichée, prénom qu'elle a rempli
+        self.qrz_call, self.qrz_prevue = "", None
         self.registre, self.recolleur = Registre(), Recolleur()
         self.mot = ""                               # mot en cours d'arrivée
         self.muet = 0                               # secondes sans texte nouveau
@@ -383,10 +392,12 @@ class Application:
     def _construire(self):
         mono = tkfont.nametofont("TkFixedFont").actual("family")
         sans = tkfont.nametofont("TkDefaultFont").actual("family")
-        self.f_mono, self.f_mono_p, self.f_freq = (mono, 11), (mono, 9), (mono, 20)
+        self.f_mono, self.f_mono_p, self.f_freq = (mono, 12), (mono, 10), (mono, 20)
         self.f_indic, self.f_texte = (mono, 22), (mono, 13)
         self.f_gras, self.f_badge = (sans, 9, "bold"), (sans, 11, "bold")
-        self.f_sans, self.f_sans_p, self.f_titre = (sans, 10), (sans, 9), (sans, 15, "bold")
+        self.f_sans, self.f_sans_p, self.f_titre = (sans, 10), (sans, 10), (sans, 18, "bold")
+        self.f_touche = (sans, 13)
+        self.f_section, self.f_lib, self.f_info = (sans, 12, "bold"), (sans, 12), (mono, 11)
         self.r.configure(bg=C_FOND)
         self.r.title("Emile-CW")
         st = ttk.Style(self.r)
@@ -426,7 +437,7 @@ class Application:
         self._construire_emission()
         corps = tk.Frame(self.r, bg=C_FOND)
         corps.pack(fill="both", expand=True, padx=10)
-        droite = tk.Frame(corps, bg=C_FOND, width=250)
+        droite = tk.Frame(corps, bg=C_FOND, width=320)
         droite.pack(side="right", fill="y", padx=(10, 0))
         droite.pack_propagate(False)
         gauche = tk.Frame(corps, bg=C_FOND)
@@ -546,30 +557,40 @@ class Application:
         self.v_env, self.v_recu = tk.StringVar(value="599"), tk.StringVar(value="599")
         self.v_nom = tk.StringVar()
         c = self._carte(parent)
-        self._etiq(c, "QSO en cours", police=self.f_sans_p, fond=C_PANNEAU).pack(anchor="w")
-        self._etiq(c, "son indicatif", C_AMBRE, fond=C_PANNEAU).pack(anchor="w", pady=(4, 0))
+        self._etiq(c, "QSO en cours", police=self.f_section, fond=C_PANNEAU).pack(anchor="w")
+        self._etiq(c, "son indicatif", C_AMBRE, self.f_section, fond=C_PANNEAU).pack(anchor="w", pady=(4, 0))
         self.e_dx = self._saisie(c, self.v_dx, 11, self.f_indic)
         self.e_dx.config(bg=C_FOND_TEXTE)
         self.e_dx.pack(fill="x", pady=(2, 4))
-        self.l_pays = self._etiq(c, "", C_CYAN, fond=C_PANNEAU, anchor="w", justify="left",
-                                 wraplength=215)
+        self.b_croix = self._etiq(self.e_dx, "✕", C_GRIS, self.f_section, C_FOND_TEXTE,
+                                  cursor="hand2", padx=6)
+        self.b_croix.place(relx=1.0, rely=0.5, anchor="e")
+        self.b_croix.bind("<Button-1>", lambda ev: self._vider_dx())
+        self.l_pays = self._etiq(c, "", C_CYAN, self.f_lib, C_PANNEAU, anchor="w", justify="left",
+                                 wraplength=285)
         self.l_pays.pack(fill="x")
-        self.l_info = self._etiq(c, "", fond=C_PANNEAU, police=self.f_mono_p, anchor="w")
+        self.l_info = self._etiq(c, "", fond=C_PANNEAU, police=self.f_info, anchor="w")
         self.l_info.pack(fill="x")
-        self.v_dx.trace_add("write", lambda *_: self._maj_dx())
+        # Hauteur fixe : les commandes du dessous ne bougent pas quand la fiche arrive
+        self.l_qrz = self._etiq(c, "", C_TEXTE, self.f_info, C_PANNEAU, anchor="nw",
+                                justify="left", wraplength=290, height=5)
+        self.l_qrz.pack(fill="x", pady=(4, 0))
+        self.v_dx.trace_add("write", lambda *_: (self._maj_dx(), self._prevoir_fiche()))
+        self.e_dx.bind("<Button-3>", lambda ev: self._page_qrz())
 
         g = self._carte(parent, pady=(8, 0))
         saisies = []
         for i, (lib, var) in enumerate((("reçu", self.v_recu), ("envoyé", self.v_env),
                                         ("son prénom", self.v_nom))):
-            self._etiq(g, lib, fond=C_PANNEAU).grid(row=i, column=0, sticky="w", padx=(0, 8))
+            self._etiq(g, lib, police=self.f_lib, fond=C_PANNEAU).grid(row=i, column=0, sticky="w", padx=(0, 8))
             saisies.append(self._saisie(g, var, 12))
             saisies[-1].grid(row=i, column=1, sticky="we", pady=2)
         self.e_recu, self.e_envoye, _ = saisies
-        self._etiq(g, "journal", fond=C_PANNEAU).grid(row=3, column=0, sticky="w")
-        self.l_journal = self._etiq(g, "", C_AMBRE, self.f_mono_p, C_PANNEAU, anchor="w", width=1)
+        self._etiq(g, "journal", police=self.f_lib, fond=C_PANNEAU).grid(row=3, column=0,
+                                                                         sticky="w")
+        self.l_journal = self._etiq(g, "", C_AMBRE, self.f_info, C_PANNEAU, anchor="w", width=1)
         self.l_journal.grid(row=3, column=1, sticky="we")
-        self._etiq(g, "QSO", fond=C_PANNEAU).grid(row=4, column=0, sticky="w")
+        self._etiq(g, "QSO", police=self.f_lib, fond=C_PANNEAU).grid(row=4, column=0, sticky="w")
         self.l_nb_qso = self._etiq(g, "0", C_TEXTE, self.f_mono, C_PANNEAU, anchor="w")
         self.l_nb_qso.grid(row=4, column=1, sticky="we")
         g.columnconfigure(1, weight=1)
@@ -600,11 +621,12 @@ class Application:
 
     def _construire_liste(self, parent):
         """Indicatifs lus : propre à la CW, à droite du texte décodé."""
-        cote = tk.Frame(parent, bg=C_FOND, width=215)
+        cote = tk.Frame(parent, bg=C_FOND, width=240)
         cote.pack(side="right", fill="y", padx=(8, 0))
         cote.pack_propagate(False)
         c = self._carte(cote, fill="both", expand=True)
-        self._etiq(c, "Indicatifs lus ici", police=self.f_sans_p, fond=C_PANNEAU).pack(anchor="w")
+        self._etiq(c, "Indicatifs lus ici", police=self.f_section, fond=C_PANNEAU).pack(
+            anchor="w")
         self.liste = tk.Text(c, bg=C_PANNEAU, fg=C_TEXTE, font=self.f_mono, relief="flat", bd=0,
                              highlightthickness=0, width=10, height=8, wrap="none",
                              cursor="arrow", state="disabled")
@@ -719,6 +741,13 @@ class Application:
                      highlightbackground=C_AMBRE if on else C_BORD)
         self._dessiner_macros()
 
+    @staticmethod
+    def _aspect(tuile, relief="raised", fond=C_BOUTON):
+        """Tuile de macro au repos, survolée ou enfoncée."""
+        tuile.config(relief=relief, bg=fond)
+        for w in tuile.winfo_children():
+            w.config(bg=fond)
+
     def _dessiner_macros(self):
         """Une ligne de tuiles par groupe (RUN, S&P) ; Fn suit l'ordre de la liste."""
         self._cacher_bulle()
@@ -732,16 +761,18 @@ class Application:
             self._etiq(self.cadre_macros, groupe, police=self.f_mono_p, width=4,
                        anchor="w").grid(row=ligne, column=0, sticky="w")
             for col, i in enumerate(indices):
-                tuile = tk.Frame(self.cadre_macros, bg=C_PANNEAU, highlightthickness=1,
-                                 highlightbackground=C_BORD, cursor="hand2")
+                tuile = tk.Frame(self.cadre_macros, bg=C_BOUTON, bd=2, relief="raised",
+                                 cursor="hand2")
                 tuile.grid(row=ligne, column=col + 1, sticky="we", padx=2, pady=2)
-                t = self._etiq(tuile, f"F{i + 1}", C_AMBRE, self.f_mono_p, C_PANNEAU)
+                t = self._etiq(tuile, f"F{i + 1}", C_AMBRE, self.f_mono, C_BOUTON)
                 t.pack(side="left", padx=(6, 4), pady=4)
-                n = self._etiq(tuile, self._macros()[i]["nom"], C_TEXTE, fond=C_PANNEAU,
+                n = self._etiq(tuile, self._macros()[i]["nom"], C_TEXTE, self.f_touche, C_BOUTON,
                                anchor="w")
                 n.pack(side="left", fill="x", expand=True)
                 for w in (tuile, t, n):
-                    w.bind("<Button-1>", lambda ev, i=i: self._executer(i))
+                    w.bind("<Button-1>", lambda ev, t=tuile, i=i: (
+                        self._aspect(t, "sunken", C_SURVOL), self._executer(i)))
+                    w.bind("<ButtonRelease-1>", lambda ev, t=tuile: self._aspect(t))
                     w.bind("<Button-3>", lambda ev, i=i: self._editer_macro(i))
                 tuile.bind("<Enter>", lambda ev, t=tuile, i=i: self._prevoir_bulle(t, i))
                 tuile.bind("<Leave>", lambda ev, t=tuile: self._quitter_tuile(ev, t))
@@ -752,6 +783,7 @@ class Application:
 
     def _prevoir_bulle(self, tuile, i):
         self._cacher_bulle()
+        self._aspect(tuile, fond=C_SURVOL)
         self.bulle_prevue = self.r.after(400, self._montrer_bulle, tuile, i)
 
     def _quitter_tuile(self, ev, tuile):
@@ -759,6 +791,7 @@ class Application:
         dessous = self.r.winfo_containing(ev.x_root, ev.y_root)
         if dessous is None or not f"{dessous}.".startswith(f"{tuile}."):
             self._cacher_bulle()
+            self._aspect(tuile)
 
     def _cacher_bulle(self):
         if self.bulle_prevue:
@@ -879,7 +912,7 @@ class Application:
         f.configure(bg=C_FOND, padx=12, pady=10)
         self.saisies_macros = {}
         for jeu, titre in (("contest", "Contest"), ("qso", "QSO")):
-            self._etiq(f, titre, C_AMBRE, self.f_gras).pack(anchor="w", pady=(4, 2))
+            self._etiq(f, titre, C_AMBRE, self.f_section).pack(anchor="w", pady=(4, 2))
             cadre = tk.Frame(f, bg=C_FOND)
             cadre.pack(fill="x")
             cadre.columnconfigure(3, weight=1)
@@ -1082,6 +1115,8 @@ class Application:
             elif genre == "tx":
                 self.suivi.recu_trx(*v)
                 self._maj_en_tx()
+            elif genre == "qrz":
+                self._recevoir_fiche(*v)
             elif genre == "freq_tx":
                 self.suivi.recu_freq_tx(v)
             elif genre == "vitesse":
@@ -1288,6 +1323,42 @@ class Application:
         self.l_info.config(text=" · ".join(x for x in (zone, "déjà fait" if deja else "") if x),
                            fg=C_ROUGE_CLAIR if deja else C_GRIS)
 
+    # --- fiche QRZ
+    def _prevoir_fiche(self):
+        """L'indicatif a changé : oublie la fiche, en demande une quand la frappe s'arrête."""
+        call = self.v_dx.get().strip().upper()
+        if call == self.qrz_call:
+            return
+        self.qrz_call, self.fiche = call, None
+        self.l_qrz.config(text="")
+        if self.nom_auto and self.v_nom.get() == self.nom_auto:
+            self.v_nom.set("")                      # prénom de la station précédente
+        self.nom_auto = ""
+        if self.qrz_prevue:
+            self.r.after_cancel(self.qrz_prevue)
+            self.qrz_prevue = None
+        if self.cfg["qrz"] and est_indicatif(call):
+            self.qrz_prevue = self.r.after(800, self._demander_fiche, call)
+
+    def _demander_fiche(self, call):
+        self.qrz_prevue = None
+        self.qrz.demander(call, self.cfg["indicatif"], self.cfg["qrz"])
+
+    def _recevoir_fiche(self, call, fiche, erreur):
+        if call != self.qrz_call:                   # l'opérateur est déjà passé à une autre
+            return
+        self.fiche = fiche
+        self.l_qrz.config(text=lignes(fiche) if fiche else f"QRZ : {erreur or 'pas de fiche'}",
+                          fg=C_TEXTE if fiche else C_GRIS)
+        if fiche and not self.v_nom.get().strip():
+            self.nom_auto = fiche["prenom"]
+            self.v_nom.set(self.nom_auto)
+
+    def _page_qrz(self):
+        call = self.v_dx.get().strip().upper()
+        if call:
+            webbrowser.open("https://www.qrz.com/db/" + urllib.parse.quote(call))
+
     def _loguer(self):
         call = self.v_dx.get().strip().upper()
         if not call:
@@ -1313,6 +1384,8 @@ class Application:
                   "STATION_CALLSIGN": self.cfg["indicatif"]}
         if info:
             champs.update(COUNTRY=ascii_seul(info["pays"]), CONT=info["cont"], CQZ=str(info["cq"]))
+        if self.fiche and not self.fiche["ailleurs"]:
+            champs.update(QTH=ascii_seul(self.fiche["ville"]), GRIDSQUARE=self.fiche["locator"])
         try:
             self.journal.ajouter(champs)
         except OSError as e:
@@ -1334,11 +1407,16 @@ class Application:
         self.etat = f"{call} enregistré dans {self.journal.chemin.name}"
         if suite:
             self.etat += ", " + suite
+        self._vider_dx()
+        self._maj_journal()
+
+    def _vider_dx(self):
+        """Après un Log, ou par la croix : prêt pour la station suivante."""
         self.v_dx.set("")
         self.v_nom.set("")
         self.v_env.set("599")
         self.v_recu.set("599")
-        self._maj_journal()
+        self.e_dx.focus_set()
 
     def _maj_journal(self):
         self.l_journal.config(text=self.journal.chemin.name)
@@ -1381,12 +1459,13 @@ class Application:
         f.transient(self.r)
         f.configure(bg=C_FOND, padx=12, pady=10)
         champs = (("indicatif", "Mon indicatif"), ("nom", "Prénom {NOM}"), ("qth", "QTH {QTH}"),
-                  ("echange", "Échange contest {ECH}"), ("logbook", "Logbook UDP (vide = non)"))
+                  ("echange", "Échange contest {ECH}"), ("logbook", "Logbook UDP (vide = non)"),
+                  ("qrz", "Fiches QRZ : fichier .ini (vide = non)"))
         v, saisies = {}, []
         for ligne, (cle, lib) in enumerate(champs):
             v[cle] = tk.StringVar(value=self.cfg[cle])
             self._etiq(f, lib).grid(row=ligne, column=0, sticky="w", padx=(0, 8), pady=2)
-            saisies.append(self._saisie(f, v[cle], 18))
+            saisies.append(self._saisie(f, v[cle], 32))
             saisies[-1].grid(row=ligne, column=1, pady=2)
         err = self._etiq(f, "", C_ROUGE_CLAIR, self.f_sans_p)
         err.grid(row=len(champs), column=0, columnspan=2, sticky="w")
@@ -1409,7 +1488,14 @@ class Application:
             except ValueError as e:
                 err.config(text=f"Logbook : {e}")
                 return
-            self.cfg.update(indicatif=call, logbook=logbook, **autres)
+            qrz = v["qrz"].get().strip()
+            try:
+                if qrz:
+                    lire_identifiants(qrz)
+            except ErreurQRZ as e:
+                err.config(text=f"Fiches QRZ : {e}")
+                return
+            self.cfg.update(indicatif=call, logbook=logbook, qrz=qrz, **autres)
             sauver_config(self.cfg)
             self.l_moi.config(text=call)
             f.destroy()

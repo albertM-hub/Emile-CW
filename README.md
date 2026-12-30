@@ -68,6 +68,8 @@ Pour les informations pays, téléchargez le cty.dat d'AD1C sur [country-files.c
 | Squelch | Relief minimal du signal, 6 dB conseillé |
 | Clic sur un indicatif | Le place dans « QSO en cours » |
 | Ctrl+L | Enregistre le QSO (ADIF) et l'envoie au logbook ; à refaire pour confirmer un indicatif inhabituel |
+| ✕ dans « son indicatif » | Efface l'indicatif, sans rien enregistrer |
+| Clic droit sur « son indicatif » | Ouvre sa page QRZ.com |
 | Quitter | Arrête l'émission en cours, s'il y en a une, et ferme Emile-CW |
 
 Un indicatif est « sûr » quand il a été lu deux fois à l'identique, « probable » quand plusieurs lectures se ressemblent, « douteux » quand il n'a été lu qu'une fois. Un indicatif haché après `DE` est recollé et affiché comme « probable » après deux recollages identiques ; s'il se termine vraiment par K, ce K peut manquer. « Sûr » ne dispense pas d'écouter.
@@ -97,6 +99,20 @@ Chaque QSO enregistré est écrit dans le fichier ADIF (`~/emile-cw.adi` par dé
 
 Si aucun programme n'écoute, la ligne `[LOG …]` le dit : le QSO reste dans le fichier ADIF, à importer ensuite. UDP n'a pas d'accusé de réception : « envoyé » ne prouve pas que le logbook l'a enregistré. Station Master ignore un QSO reçu à moins de 3 minutes d'un autre avec le même indicatif et la même bande.
 
+## Fiches QRZ
+
+Avec un abonnement QRZ.com, Emile-CW affiche le prénom, la ville, le locator, la distance, le cap et les QSL acceptées du correspondant. Le prénom remplit « son prénom » s'il est vide ; ville et locator vont dans l'ADIF, sauf pour une station en déplacement (`/P`, `/M`…). Un clic droit sur l'indicatif ouvre sa page QRZ.
+
+Dans **Station…**, indiquez le fichier `.ini` où lire vos identifiants : le `config.ini` de Station Master, ou un fichier à vous, lisible par vous seul (`chmod 600`) :
+
+```ini
+[API]
+QRZ_User = ON4XYZ
+QRZ_Pass = votre mot de passe
+```
+
+Emile-CW ne recopie pas le mot de passe. Il l'envoie seulement à QRZ.com, en HTTPS. Champ vide : aucune demande n'est faite.
+
 ## Limites connues
 
 - Deux stations sur la même note donnent un texte mélangé.
@@ -112,6 +128,7 @@ Si aucun programme n'écoute, la ligne `[LOG …]` le dit : le QSO reste dans le
 | `cw_moteur.py` | Filtre, squelch, vitesse, décodage |
 | `cw_texte.py` | Mots collés, indicatifs |
 | `cw_journal.py` | cty.dat, journal ADIF et envoi au logbook |
+| `cw_qrz.py` | Fiches QRZ.com |
 | `deepcw_moteur.py`, `model.onnx`, `model.onnx.json` | Moteur DeepCW |
 | `tests/` | Essais face à un faux serveur TCI, sans poste |
 | `~/.config/emile-cw/config.json` | Réglages et macros (créé automatiquement) |

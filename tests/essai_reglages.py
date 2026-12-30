@@ -114,6 +114,40 @@ class Fenetre(unittest.TestCase):
             self.app._loguer()
         self.assertEqual(self.appels(), [])
 
+    def test_croix_efface_l_indicatif(self):
+        a = self.app
+        a.v_dx.set("DL1ABC")
+        a.v_nom.set("HANS")
+        a.v_env.set("579")
+        self.r.update()
+        a.b_croix.event_generate("<Button-1>")
+        self.r.update()
+        self.assertEqual([v.get() for v in (a.v_dx, a.v_nom, a.v_env, a.v_recu)],
+                         ["", "", "599", "599"])
+        self.assertEqual(a.l_pays.cget("text"), "")
+        self.assertEqual(self.r.focus_get(), a.e_dx)
+        self.assertEqual(self.appels(), [])
+        g, h, d, b = self.place(a.e_dx)                     # la croix est dans la case, à droite
+        x0, y0, x1, y1 = self.place(a.b_croix)
+        self.assertTrue((g + d) / 2 < x0 < x1 <= d and h <= y0 < y1 <= b)
+
+    def test_touches_f_comme_des_boutons(self):
+        nom = self.app.noms_macros[1]                       # F2, refusée : rien n'est émis
+        tuile = nom.master
+        aspect = lambda: (str(tuile.cget("relief")), str(tuile.cget("bg")), str(nom.cget("bg")))
+        repos = aspect()
+        self.assertEqual(repos[0], "raised")
+        tuile.event_generate("<Enter>")
+        self.assertNotEqual(aspect()[1], repos[1])          # éclairée au survol, texte compris
+        self.assertEqual(aspect()[1], aspect()[2])
+        nom.event_generate("<ButtonPress-1>")
+        self.assertEqual(aspect()[0], "sunken")
+        self.assertIn("F2 non émise", self.app.alerte)      # l'action part dès l'appui
+        nom.event_generate("<ButtonRelease-1>")
+        self.assertEqual(aspect()[0], "raised")
+        tuile.event_generate("<Leave>", rootx=-50, rooty=-50)
+        self.assertEqual(aspect(), repos)
+
     # --- fenêtre des macros
     def test_macros_repercutees(self):
         self.app._regler_macros()
@@ -223,6 +257,13 @@ class Fenetre(unittest.TestCase):
         self.disposer(*E.TAILLE_MIN)
         corps_bas = self.place(a.b_armer)[1]
         self.assertLessEqual(self.place(a.outils["Effacer"])[3], corps_bas)
+        a._recevoir_fiche(a.qrz_call, dict(
+            call="HA4ZS", ailleurs=True, prenom="Jean-Christophe", km=None, cap=None, locator="",
+            ville="Saint-Germain-en-Laye", qsl=["LoTW", "eQSL", "QSL papier"]), "")
+        self.disposer(*E.TAILLE_MIN)
+        haut = tk.Label(self.r, text=a.l_qrz.cget("text"), font=a.l_qrz.cget("font"),
+                        wraplength=a.l_qrz.cget("wraplength")).winfo_reqheight()
+        self.assertGreaterEqual(a.l_qrz.winfo_height(), haut)
         for w in (*a.outils.values(), a.b_log, a.b_stop, a.b_connexion, a.b_quitter, a.l_alerte,
                   a.l_relief, a.l_wpm):
             x0, y0, x1, y1 = self.place(w)
